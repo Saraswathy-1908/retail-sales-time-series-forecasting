@@ -1,0 +1,825 @@
+---
+title: "Retail Sales Forecasting Using Time Series Analysis in R"
+author: "Saraswathy"
+date: "`r Sys.Date()`"
+Interpretation:
+  html_document:
+    toc: true
+    toc_depth: 2
+    theme: cosmo
+    highlight: tango
+---
+
+```{r setup, include=FALSE}
+
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE
+)
+
+```
+
+```{r grpah_setup}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center"
+)
+```
+
+
+```{r libraries}
+
+library(readr)
+library(dplyr)
+library(lubridate)
+library(ggplot2)
+library(forecast)
+library(tseries)
+library(plotly)
+
+```
+
+## Forecasting Objective
+
+This project forecasts the next 12 months of total furniture sales using monthly sales data from January 2014 to December 2017. Individual transaction-level sales are aggregated into monthly totals, and an ARIMA model is used to estimate sales for January to December 2018.
+
+## Dataset
+
+The project uses the Store Sales Forecasting Dataset obtained from Kaggle. The dataset contains historical furniture sales transactions from January 2014 to December 2017.
+
+## Import Dataset
+
+### Purpose
+
+The first step of any data analysis project is importing the dataset into the R environment. This dataset contains historical retail sales transactions that will be analysed and transformed into a monthly time series for forecasting.
+
+### What is used?
+
+- `read_csv()` from the **readr** package
+
+```{r import-data}
+
+sales_data <- read_csv(
+  "../data/stores_sales_forecasting.csv",
+  locale = locale(encoding = "Latin1"),
+  show_col_types = FALSE
+)
+
+```
+
+### Interpretation
+
+The dataset is successfully imported into the `sales_data` dataframe and becomes available for preprocessing and analysis.
+
+## Initial Data Exploration
+
+The first few observations are displayed to understand the structure of the dataset.
+
+### Purpose
+
+Before performing any analysis, it is important to inspect the first few observations to verify that the dataset has been imported correctly and that the variables appear as expected.
+
+### What is used?
+
+- `head()`
+
+```{r preview-data}
+
+head(sales_data)
+
+```
+
+### Interpretation
+
+The first six records of the dataset are displayed, providing an overview of the available variables and sample observations.
+
+## Dataset Structure
+
+The structure of the dataset is examined to identify variable names and data types.
+
+### Purpose
+
+Understanding the structure of the dataset helps identify the available variables, their data types and any columns that require preprocessing before analysis.
+
+### What is used?
+
+- `str()`
+
+```{r structure}
+
+str(sales_data)
+
+```
+
+### Interpretation
+
+The structure displays the number of observations, variable names and their respective data types such as numeric, character and date.
+
+## Summary Statistics
+
+Summary statistics provide an overview of the numerical variables in the dataset.
+
+### Purpose
+
+Summary statistics provide a quick overview of the numerical variables and help identify unusual values, variation and the general distribution of the data.
+
+### What is used?
+
+- `summary()`
+
+```{r summary}
+
+summary(sales_data)
+
+```
+
+### Interpretation
+
+Key descriptive statistics including minimum, maximum, median, mean and quartiles are displayed for the numerical variables.
+
+## Missing Values
+
+### Purpose
+
+Missing values can negatively affect statistical analysis and forecasting models. Therefore, it is essential to determine whether any variables contain missing observations.
+
+### What is used?
+
+- `is.na()`
+- `colSums()`
+
+```{r missing_values}
+
+missing_values <- colSums(is.na(sales_data))
+missing_values
+```
+
+### Interpretation
+
+The total number of missing values is reported for every variable in the dataset.
+
+## Duplicate Rows
+
+### Purpose
+
+Duplicate observations may distort aggregated sales values and reduce the reliability of forecasting results. This step identifies duplicate records before data cleaning.
+
+### What is used?
+
+- `duplicated()`
+
+```{r duplicate_rows}
+
+duplicate_rows <- sum(duplicated(sales_data))
+
+duplicate_rows
+```
+
+### Interpretation
+
+The total number of duplicate records present in the dataset is displayed.
+
+## Data Types
+
+### Purpose
+
+Verifying the data types ensures that each variable is stored appropriately for subsequent analysis and modelling.
+
+### What is used?
+
+- `sapply()`
+- `class()`
+
+```{r Data_Types}
+sapply(sales_data, class)
+```
+
+### Interpretation
+
+The data type of every variable is listed, allowing verification before preprocessing.
+
+## Convert Date Columns
+
+### Purpose
+
+Time series forecasting requires correctly formatted date variables. Therefore, the Order Date and Ship Date variables are converted into Date format using the lubridate package.
+
+### What is used?
+
+- `mdy()`
+
+```{r convert_date_columns}
+sales_data$`Order Date` <- mdy(sales_data$`Order Date`)
+sales_data$`Ship Date` <- mdy(sales_data$`Ship Date`)
+
+str(sales_data)
+```
+
+### Interpretation
+
+The Order Date and Ship Date variables are successfully converted into Date objects for time-based analysis.
+
+## Dataset Time Period
+
+### Purpose
+
+Identifying the time range covered by the dataset helps determine the historical period available for forecasting.
+
+### What is used?
+
+- `min()`
+- `max()`
+
+```{r Time_period}
+min(sales_data$`Order Date`)
+max(sales_data$`Order Date`)
+```
+
+### Interpretation
+
+The earliest and latest order dates contained in the dataset are displayed.
+
+## Data cleaning
+
+### Purpose
+
+Duplicate observations are removed to improve data quality and ensure that monthly sales totals are calculated accurately.
+
+### What is used?
+
+- `distinct()`
+
+```{r data_cleaning}
+sales_data <- distinct(sales_data)
+```
+
+### Interpretation
+
+A cleaned version of the dataset is created with duplicate records removed.
+
+## Exploratory Data Analysis
+
+### Distribution of Sales
+
+### Purpose
+
+The histogram illustrates how individual sales transactions are distributed and helps identify skewness, concentration and unusually large sales values.
+
+### What is used?
+
+- `ggplot2`
+- `geom_histogram()`
+
+```{r sales-histogram, fig.width=8, fig.height=5}
+
+sales_histogram <- ggplot(sales_data, aes(x = Sales)) +
+  geom_histogram(bins = 30) +
+  labs(
+    title = "Distribution of Retail Sales",
+    x = "Sales",
+    y = "Frequency"
+  ) +
+  theme_minimal()
+
+print(sales_histogram)
+
+```
+
+### Interpretation
+
+The histogram indicates that most sales transactions are concentrated within lower sales values, while a smaller number of transactions have substantially higher sales amounts. This suggests that the sales distribution is positively skewed, which is common in retail transaction data.
+
+### Sales Outlier Analysis
+
+## Sales Boxplot
+
+### Purpose
+
+The boxplot summarises the spread of sales values and helps detect potential outliers that may influence statistical modelling.
+
+### What is used?
+
+- `ggplot2`
+- `geom_boxplot()`
+
+```{r sales-boxplot, fig.width=8, fig.height=5}
+
+sales_boxplot <- ggplot(sales_data, aes(y = Sales)) +
+  geom_boxplot() +
+  labs(
+    title = "Boxplot of Retail Sales",
+    y = "Sales"
+  ) +
+  theme_minimal()
+
+print(sales_boxplot)
+
+```
+
+### Interpretation
+
+The boxplot summarises the distribution of sales values and highlights several high-value transactions that appear as outliers. These observations represent unusually large sales rather than data errors and are therefore retained for the forecasting analysis.
+
+### Total Sales by Category
+
+## Sales by Product Sub-Category
+
+### Purpose
+
+Sales are aggregated by product sub-category to identify which product groups contribute most to overall revenue.
+
+### What is used?
+
+- `group_by()`
+- `summarise()`
+- `ggplot2`
+
+```{r category}
+sub_category_sales <- sales_data %>%
+  group_by(`Sub-Category`) %>%
+  summarise(
+    TotalSales = sum(Sales, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(TotalSales))
+
+sub_category_sales_chart <- ggplot(
+  sub_category_sales,
+  aes(
+    x = reorder(`Sub-Category`, TotalSales),
+    y = TotalSales
+  )
+) +
+  geom_col() +
+  coord_flip() +
+  scale_y_continuous(
+    labels = scales::label_dollar(
+      prefix = "$",
+      big.mark = ",",
+      accuracy = 1
+    )
+  ) +
+  labs(
+    title = "Total Sales by Product Sub-Category",
+    x = "Product Sub-Category",
+    y = "Total Sales"
+  ) +
+  theme_minimal()
+
+print(sub_category_sales_chart)
+```
+
+### Interpretation
+
+The bar chart compares total sales across the available furniture sub-categories. Differences in total sales indicate that some product groups contribute more substantially to overall revenue than others, providing useful business insight into product performance.
+
+### Monthly Sales Aggregation
+
+### Purpose
+
+Individual sales transactions are aggregated into monthly totals, creating a suitable dataset for time series forecasting.
+
+### What is used?
+
+- `mutate()`
+- `floor_date()`
+- `group_by()`
+- `summarise()`
+
+
+```{r create-monthly-sales}
+
+monthly_sales <- sales_data %>%
+  mutate(
+    Month = floor_date(`Order Date`, unit = "month")
+  ) %>%
+  group_by(Month) %>%
+  summarise(
+    TotalSales = sum(Sales, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  arrange(Month)
+
+head(monthly_sales)
+
+```
+
+### Interpretation
+
+A new dataset containing monthly total sales is generated.
+
+
+## Monthly Sales Trend
+
+### Purpose
+
+The monthly sales trend visualises how total sales have changed over time and provides an initial understanding of trends, fluctuations and possible seasonal behaviour.
+
+### What is used?
+
+- `plotly`
+- `plot_ly()`
+
+
+```{r interactive-monthly-sales}
+
+plot_ly(
+  data = monthly_sales,
+  x = ~Month,
+  y = ~TotalSales,
+  type = "scatter",
+  mode = "lines+markers",
+  line = list(width = 2),
+  marker = list(size = 6),
+  hovertemplate = paste0(
+  "<b>Month:</b> %{x|%B %Y}<br>",
+  "<b>Forecast:</b> $%{y:,.2f}<br>",
+  "<b>80% PI:</b> $%{customdata[0]:,.2f} - $%{customdata[1]:,.2f}<br>",
+  "<b>95% PI:</b> $%{customdata[2]:,.2f} - $%{customdata[3]:,.2f}",
+  "<extra></extra>"
+)
+) %>%
+  layout(
+    title = list(
+      text = "Monthly Retail Sales Over Time",
+      x = 0.05
+    ),
+    xaxis = list(title = "Month"),
+    yaxis = list(
+      title = "Total Sales",
+      tickprefix = "$",
+      separatethousands = TRUE
+    ),
+    hovermode = "closest"
+  )
+
+```
+
+### Interpretation
+
+The monthly sales trend shows fluctuations in total furniture sales over time together with recurring seasonal patterns. The interactive visualisation allows users to inspect individual monthly sales values, making it easier to identify periods of higher and lower sales activity before forecasting.
+
+## Creating the Monthly Sales Time Series 
+
+### Purpose
+
+Forecasting models in R require observations to be stored as a time series object. This step converts the monthly sales data into a format recognised by time series functions.
+
+### What is used?
+
+- `ts()`
+
+
+```{r objects}
+sales_ts <- ts(
+  monthly_sales$TotalSales,
+  start = c(2014, 1),
+  frequency = 12
+)
+
+sales_ts
+```
+
+### Interpretation
+
+Monthly retail sales are converted into a time series object with monthly frequency.
+
+## Time Series Plot
+
+### Purpose
+
+The time series plot provides an overview of the historical sales behaviour over time and helps identify trends, seasonal patterns and irregular fluctuations.
+
+### What is used?
+
+- `autoplot()`
+
+```{r time_series_plot}
+autoplot(sales_ts) +
+  labs(
+    title = "Monthly Retail Sales Time Series",
+    x = "Year",
+    y = "Sales"
+  ) +
+  theme_minimal()
+```
+
+### Interpretation
+
+The historical monthly sales series is visualised over the entire observation period.
+
+## Time Series Decomposition
+
+### Purpose
+
+Time series decomposition separates the original series into trend, seasonal and irregular components, making it easier to understand the underlying structure of the data.
+
+### What is used?
+
+- `decompose()`
+
+```{r decomposition}
+sales_decomposition <- decompose(sales_ts)
+
+autoplot(sales_decomposition)
+```
+
+### Interpretation
+
+The original series is decomposed into trend, seasonal and random components.
+
+## Stationarity Test
+
+### Purpose
+
+ARIMA models require stationary data. The Augmented Dickey-Fuller test determines whether the time series satisfies this assumption.
+
+### What is used?
+
+- `adf.test()`
+
+```{r stationarity}
+plot(sales_ts)
+```
+
+```{r adf_test}
+adf.test(sales_ts)
+```
+
+### Interpretation
+
+The Augmented Dickey–Fuller (ADF) test produced a p-value of **0.0468**. Since this value is less than the significance level of 0.05, the null hypothesis of a unit root is rejected. This indicates that the monthly sales series is stationary at the 5% significance level. However, because retail sales often exhibit yearly seasonal behaviour, seasonal differencing is still considered during model selection.
+
+## Differencing
+
+### Purpose
+
+Differencing removes trends from the series and helps achieve stationarity when required for ARIMA modelling.
+
+### What is used?
+
+- `diff()`
+
+```{r differencing}
+sales_diff <- diff(sales_ts)
+
+autoplot(sales_diff)
+
+adf.test(sales_diff)
+```
+
+### Interpretation
+
+After first differencing, the ADF test produced a p-value of **0.0105**, which is below 0.05. This confirms that the differenced series is stationary. The differenced series is therefore suitable for examining short-term autocorrelation patterns using the ACF and PACF plots.
+
+## Autocorrelation Function (ACF)
+
+### Purpose
+
+The ACF plot measures the correlation between observations at different time lags and provides guidance for selecting the Moving Average (MA) component of an ARIMA model.
+
+### What is used?
+
+- `Acf()`
+
+```{r acf}
+acf_values <- acf(sales_diff, plot = FALSE)
+
+acf_df <- data.frame(
+  Lag = acf_values$lag,
+  ACF = acf_values$acf
+)
+
+plot_ly(
+  acf_df,
+  x = ~Lag,
+  y = ~ACF,
+  type = "bar",
+  hovertemplate =
+    "<b>Lag:</b> %{x}<br><b>ACF:</b> %{y:.3f}<extra></extra>"
+)
+```
+
+### Interpretation
+
+The ACF plot displays the correlation between the differenced sales observations and their previous values across multiple lags. Most autocorrelation values remain within the expected confidence limits, while any noticeable seasonal lag behaviour provides support for considering a seasonal component in the ARIMA model.
+
+## Partial Autocorrelation Function (PACF)
+
+### Purpose
+
+The PACF plot identifies the direct relationship between observations after removing intermediate lag effects and assists in selecting the Autoregressive (AR) component of an ARIMA model.
+
+### What is used?
+
+- `Pacf()`
+
+
+```{r pacf}
+pacf_values <- pacf(sales_diff, plot = FALSE)
+
+pacf_df <- data.frame(
+  Lag = as.numeric(pacf_values$lag),
+  PACF = as.numeric(pacf_values$acf)
+)
+
+plot_ly(
+  data = pacf_df,
+  x = ~Lag,
+  y = ~PACF,
+  type = "bar",
+  hovertemplate = paste0(
+    "<b>Lag:</b> %{x}<br>",
+    "<b>PACF:</b> %{y:.3f}",
+    "<extra></extra>"
+  )
+) %>%
+  layout(
+    title = "Partial Autocorrelation Function",
+    xaxis = list(title = "Lag"),
+    yaxis = list(title = "PACF")
+  )
+```
+
+### Interpretation
+
+The partial autocorrelation values are displayed for multiple lags.
+
+## ARIMA Model
+
+### Purpose
+
+The Auto ARIMA algorithm automatically selects the most appropriate forecasting model based on statistical information criteria and model performance.
+
+### What is used?
+
+- `auto.arima()`
+
+```{r arima_model}
+auto_model <- auto.arima(sales_ts)
+
+summary(auto_model)
+```
+
+### Interpretation
+
+The Auto ARIMA algorithm selected an **ARIMA(0,0,0)(1,1,0)[12] with drift** model as the most suitable forecasting model. The model applies one seasonal difference with a seasonal autoregressive component over a 12-month cycle, indicating the presence of annual seasonality in the retail sales data. The training Mean Absolute Percentage Error (MAPE) of approximately **17.25%** indicates moderate forecasting accuracy.
+
+## Residual Diagnostics
+
+### Purpose
+
+Residual diagnostics evaluate whether the selected forecasting model adequately captures the information contained in the historical data.
+
+### What is used?
+
+- `checkresiduals()`
+
+```{r residual_diagnostics}
+checkresiduals(auto_model)
+```
+
+### Interpretation
+
+The residual diagnostics indicate that the model has adequately captured the underlying patterns in the data. The Ljung–Box test produced a p-value of **0.1125**, which is greater than 0.05. Therefore, there is insufficient evidence of significant autocorrelation remaining in the residuals, suggesting that the selected ARIMA model provides an appropriate fit for the observed monthly sales data.
+
+
+## Future Sales Forecast
+
+### Purpose
+
+The final forecasting model is used to estimate future monthly retail sales based on historical sales behaviour.
+
+### What is used?
+
+- `forecast()`
+
+```{r forecast}
+future_forecast <- forecast(
+  auto_model,
+  h = 12
+)
+
+future_forecast
+```
+
+```{r interactive-forecast}
+
+forecast_dates <- seq(
+  from = max(monthly_sales$Month) %m+% months(1),
+  by = "month",
+  length.out = length(future_forecast$mean)
+)
+
+forecast_data <- data.frame(
+  Month = forecast_dates,
+  Forecast = as.numeric(future_forecast$mean),
+  Lower80 = as.numeric(future_forecast$lower[, "80%"]),
+  Upper80 = as.numeric(future_forecast$upper[, "80%"]),
+  Lower95 = as.numeric(future_forecast$lower[, "95%"]),
+  Upper95 = as.numeric(future_forecast$upper[, "95%"])
+)
+
+plot_ly() %>%
+  add_lines(
+    data = monthly_sales,
+    x = ~Month,
+    y = ~TotalSales,
+    name = "Historical sales",
+    hovertemplate = paste0(
+      "<b>Month:</b> %{x|%B %Y}<br>",
+      "<b>Actual Sales:</b> $%{y:,.2f}",
+      "<extra></extra>"
+    )
+  ) %>%
+  add_ribbons(
+    data = forecast_data,
+    x = ~Month,
+    ymin = ~Lower95,
+    ymax = ~Upper95,
+    name = "95% prediction interval",
+    hoverinfo = "skip"
+  ) %>%
+  add_ribbons(
+    data = forecast_data,
+    x = ~Month,
+    ymin = ~Lower80,
+    ymax = ~Upper80,
+    name = "80% prediction interval",
+    hoverinfo = "skip"
+  ) %>%
+  add_lines(
+    data = forecast_data,
+    x = ~Month,
+    y = ~Forecast,
+    name = "Forecast",
+    hovertemplate = paste0(
+      "<b>Month:</b> %{x|%B %Y}<br>",
+      "<b>Forecast Sales:</b> $%{y:,.2f}",
+      "<extra></extra>"
+    )
+  ) %>%
+  layout(
+    title = "Historical and Forecast Monthly Furniture Sales",
+    xaxis = list(title = "Month"),
+    yaxis = list(
+      title = "Total Sales",
+      tickprefix = "$",
+      separatethousands = TRUE
+    ),
+    hovermode = "closest"
+  )%>%
+   add_markers(
+    data = forecast_data,
+    x = ~Month,
+    y = ~Forecast,
+    marker = list(opacity = 0),
+    showlegend = FALSE,
+    hovertemplate = paste0(
+      "<b>Month:</b> %{x|%B %Y}<br>",
+      "<b>Forecast:</b> $%{y:,.2f}<br>",
+      "<b>80% PI:</b> $%{customdata[0]:,.2f} - $%{customdata[1]:,.2f}<br>",
+      "<b>95% PI:</b> $%{customdata[2]:,.2f} - $%{customdata[3]:,.2f}",
+      "<extra></extra>"
+    ),
+    customdata = ~cbind(
+      Lower80,
+      Upper80,
+      Lower95,
+      Upper95
+    )
+  ) %>%
+
+  # Finally
+  layout(
+    title = "Historical and Forecast Monthly Furniture Sales",
+    xaxis = list(title = "Month"),
+    yaxis = list(title = "Total Sales")
+  )
+
+```
+
+### Interpretation
+
+The fitted model forecasts monthly total furniture sales from January to December 2018. Forecast sales are lower during the beginning of the year and increase substantially during September, November and December. The highest point forecast occurs in November 2018 at approximately **$37,068**, followed by December at approximately **$36,491**. The 80% and 95% prediction intervals show the uncertainty surrounding each monthly estimate.
+
+## Technical Skills Demonstrated
+
+- Imported structured CSV data using `readr`.
+- Cleaned and transformed data using `dplyr`.
+- Processed date variables using `lubridate`.
+- Created static and interactive visualisations using `ggplot2` and `plotly`.
+- Aggregated transaction-level data into monthly totals.
+- Created and analysed an R time-series object.
+- Tested stationarity using the Augmented Dickey–Fuller test.
+- Examined autocorrelation using ACF and PACF.
+- Selected a seasonal ARIMA model using `auto.arima()`.
+- Evaluated model adequacy using residual diagnostics and the Ljung–Box test.
+- Generated 12-month forecasts with 80% and 95% prediction intervals.
+
+## Conclusion
+
+The analysis successfully transformed historical retail sales transactions into a monthly time series and applied statistical forecasting techniques to estimate future sales. The project demonstrated the complete workflow of data import, preprocessing, exploratory analysis, time series transformation, stationarity testing, ARIMA modelling, residual diagnostics and forecasting. The resulting forecasts provide insights into the expected future monthly sales of the furniture retail dataset while demonstrating practical time series analysis skills using R.
